@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum ItemStatus {
+  INBOX
+  DRAFTING
+  REVIEW
+  POSTED
+}
+
+model Personality {
+  id                String   @id @default(cuid())
+  name              String
+  tonePreset        String   @default("AUTHENTIC_AUTHORITY")
+  toneRules         String   @default("")
+  styleNotes        String   @default("")
+  structureTemplate String   @default("")
+  bannedPhrases     String   @default("[]")
+  examples          String   @default("[]")
+  isDefault         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  items             Item[]
+}
+
+model Item {
+  id            String      @id @default(cuid())
+  url           String
+  comment       String
+  sourceText    String?
+  status        ItemStatus  @default(INBOX)
+  personalityId String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  personality Personality? @relation(fields: [personalityId], references: [id])
+  drafts      Draft[]
+}
+
+model Draft {
+  id        String   @id @default(cuid())
+  itemId    String
+  text      String
+  createdAt DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+}
