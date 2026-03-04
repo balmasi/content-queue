@@ -1,35 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import {
-  LINKEDIN_DEFAULT_STRUCTURE,
-  LINKEDIN_DEFAULT_TONE,
-} from "@/lib/linkedinDefaults";
+import { ensureDefaultPersonality } from "@/lib/defaults";
 
 const personalitySchema = z.object({
   name: z.string().min(1),
   tonePreset: z.string().min(1).default("AUTHENTIC_AUTHORITY"),
   toneRules: z.string().default(""),
   styleNotes: z.string().default(""),
-  structureTemplate: z.string().default(""),
   isDefault: z.boolean().optional(),
 });
-
-async function ensureDefaultPersonality() {
-  const existing = await prisma.personality.findFirst({ where: { isDefault: true } });
-  if (existing) return existing;
-
-  return prisma.personality.create({
-    data: {
-      name: "LinkedIn Default",
-      tonePreset: "AUTHENTIC_AUTHORITY",
-      toneRules: LINKEDIN_DEFAULT_TONE,
-      styleNotes: "Conversational, direct, and peer-to-peer.",
-      structureTemplate: LINKEDIN_DEFAULT_STRUCTURE,
-      isDefault: true,
-    },
-  });
-}
 
 export async function GET() {
   await ensureDefaultPersonality();

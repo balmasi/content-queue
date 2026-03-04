@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateDraftFromItem } from "@/lib/generateDraft";
+import { ensureDefaultPersonality, ensureDefaultTemplate } from "@/lib/defaults";
 
 export async function POST(
   _req: Request,
@@ -10,20 +11,20 @@ export async function POST(
 
   const item = await prisma.item.findUnique({
     where: { id },
-    include: { personality: true },
+    include: { personality: true, postTemplate: true },
   });
 
   if (!item) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
 
-  const personality =
-    item.personality ??
-    (await prisma.personality.findFirst({ where: { isDefault: true } }));
+  const [defaultPersonality, defaultTemplate] = await Promise.all([
+    ensureDefaultPersonality(),
+    ensureDefaultTemplate(),
+  ]);
 
-  if (!personality) {
-    return NextResponse.json({ error: "No personality profile found" }, { status: 400 });
-  }
+  const personality = item.personality ?? defaultPersonality;
+  const postTemplate = item.postTemplate ?? defaultTemplate;
 
   const draftText = generateDraftFromItem({
     url: item.url,
@@ -33,7 +34,10 @@ export async function POST(
       tonePreset: personality.tonePreset,
       toneRules: personality.toneRules,
       styleNotes: personality.styleNotes,
-      structureTemplate: personality.structureTemplate,
+    },
+    postTemplate: {
+      name: postTemplate.name,
+      prompt: postTemplate.prompt,
     },
   });
 

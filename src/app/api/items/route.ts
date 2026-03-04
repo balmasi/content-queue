@@ -1,43 +1,30 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import {
-  LINKEDIN_DEFAULT_STRUCTURE,
-  LINKEDIN_DEFAULT_TONE,
-} from "@/lib/linkedinDefaults";
+import { ensureDefaultPersonality, ensureDefaultTemplate } from "@/lib/defaults";
 
 const createItemSchema = z.object({
   url: z.string().url(),
   comment: z.string().min(1),
   personalityId: z.string().optional(),
+  postTemplateId: z.string().optional(),
 });
 
-async function ensureDefaultPersonality() {
-  const existing = await prisma.personality.findFirst({ where: { isDefault: true } });
-  if (existing) return existing;
-
-  return prisma.personality.create({
-    data: {
-      name: "LinkedIn Default",
-      tonePreset: "AUTHENTIC_AUTHORITY",
-      toneRules: LINKEDIN_DEFAULT_TONE,
-      styleNotes: "Conversational, direct, and peer-to-peer.",
-      structureTemplate: LINKEDIN_DEFAULT_STRUCTURE,
-      isDefault: true,
-    },
-  });
-}
-
 export async function GET() {
-  const [items, personalities] = await Promise.all([
+  const [items, personalities, postTemplates] = await Promise.all([
     prisma.item.findMany({
-      include: { drafts: { orderBy: { createdAt: "desc" }, take: 1 }, personality: true },
+      include: {
+        drafts: { orderBy: { createdAt: "desc" }, take: 1 },
+        personality: true,
+        postTemplate: true,
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.personality.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.postTemplate.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
 
-  return NextResponse.json({ items, personalities });
+  return NextResponse.json({ items, personalities, postTemplates });
 }
 
 export async function POST(req: Request) {
@@ -48,13 +35,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const defaultPersonality = await ensureDefaultPersonality();
+  const [defaultPersonality, defaultTemplate] = await Promise.all([
+    ensureDefaultPersonality(),
+    ensureDefaultTemplate(),
+  ]);
 
   const item = await prisma.item.create({
     data: {
       url: parsed.data.url,
       comment: parsed.data.comment,
       personalityId: parsed.data.personalityId ?? defaultPersonality.id,
+      postTemplateId: parsed.data.postTemplateId ?? defaultTemplate.id,
     },
   });
 
