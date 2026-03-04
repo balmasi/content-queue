@@ -73,6 +73,16 @@ export default function Home() {
     }, {} as Record<Status, Item[]>);
   }, [items]);
 
+  async function readJsonSafe(res: Response) {
+    const text = await res.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      return {};
+    }
+  }
+
   async function load() {
     const [itemsRes, personalitiesRes, templatesRes] = await Promise.all([
       fetch("/api/items", { cache: "no-store" }),
@@ -80,9 +90,15 @@ export default function Home() {
       fetch("/api/post-templates", { cache: "no-store" }),
     ]);
 
-    const itemsData = await itemsRes.json();
-    const pData = await personalitiesRes.json();
-    const tData = await templatesRes.json();
+    const [itemsData, pData, tData] = await Promise.all([
+      readJsonSafe(itemsRes),
+      readJsonSafe(personalitiesRes),
+      readJsonSafe(templatesRes),
+    ]);
+
+    if (!itemsRes.ok || !personalitiesRes.ok || !templatesRes.ok) {
+      toast.error("Could not load all data. Check API health.");
+    }
 
     const pList: Personality[] = pData.personalities ?? [];
     const tList: PostTemplate[] = tData.postTemplates ?? [];
