@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultPersonality, ensureDefaultTemplate } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const createItemSchema = z.object({
   url: z.string().url(),
@@ -11,17 +10,12 @@ const createItemSchema = z.object({
 });
 
 export async function GET() {
+  await convexMutation("defaults:ensureDefaults", {});
+
   const [items, personalities, postTemplates] = await Promise.all([
-    prisma.item.findMany({
-      include: {
-        drafts: { orderBy: { createdAt: "desc" }, take: 1 },
-        personality: true,
-        postTemplate: true,
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.personality.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.postTemplate.findMany({ orderBy: { createdAt: "asc" } }),
+    convexQuery("items:list", {}),
+    convexQuery("personalities:list", {}),
+    convexQuery("postTemplates:list", {}),
   ]);
 
   return NextResponse.json({ items, personalities, postTemplates });
@@ -35,18 +29,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const [defaultPersonality, defaultTemplate] = await Promise.all([
-    ensureDefaultPersonality(),
-    ensureDefaultTemplate(),
-  ]);
+  const defaults = await convexMutation("defaults:ensureDefaults", {});
 
-  const item = await prisma.item.create({
-    data: {
-      url: parsed.data.url,
-      comment: parsed.data.comment,
-      personalityId: parsed.data.personalityId ?? defaultPersonality.id,
-      postTemplateId: parsed.data.postTemplateId ?? defaultTemplate.id,
-    },
+  const item = await convexMutation("items:create", {
+    url: parsed.data.url,
+    comment: parsed.data.comment,
+    personalityId: parsed.data.personalityId ?? defaults.defaultPersonality._id,
+    postTemplateId: parsed.data.postTemplateId ?? defaults.defaultTemplate._id,
   });
 
   return NextResponse.json({ item }, { status: 201 });

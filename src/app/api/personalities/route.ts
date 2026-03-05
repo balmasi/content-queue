@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultPersonality } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const personalitySchema = z.object({
   name: z.string().min(1),
@@ -12,8 +11,8 @@ const personalitySchema = z.object({
 });
 
 export async function GET() {
-  await ensureDefaultPersonality();
-  const personalities = await prisma.personality.findMany({ orderBy: { createdAt: "asc" } });
+  await convexMutation("defaults:ensureDefaults", {});
+  const personalities = await convexQuery("personalities:list", {});
   return NextResponse.json({ personalities });
 }
 
@@ -25,10 +24,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.isDefault) {
-    await prisma.personality.updateMany({ data: { isDefault: false } });
-  }
-
-  const personality = await prisma.personality.create({ data: parsed.data });
+  const personality = await convexMutation("personalities:create", parsed.data);
   return NextResponse.json({ personality }, { status: 201 });
 }

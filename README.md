@@ -1,4 +1,4 @@
-# LinkedIn Queue (Local-First)
+# LinkedIn Queue (Convex)
 
 Simple private kanban tool for:
 - dropping a content URL + your angle
@@ -7,68 +7,46 @@ Simple private kanban tool for:
 
 ## Stack
 - Next.js (App Router)
-- SQLite
-- Prisma ORM
+- Convex (database + backend functions)
 
 ## Run
 ```bash
 cd ~/projects/linkedin-queue
 npm install
-npm run db:migrate -- --name init
+npx convex dev
+# in another terminal
 npm run dev
 ```
 
 Open: `http://localhost:3000`
 
+## Environment variables
+Required:
+```bash
+CONVEX_URL=...
+INTAKE_API_KEY=...
+```
+
+`CONVEX_URL` comes from your Convex deployment (`npx convex dev` / dashboard).
+
 ## Notes
-- DB file: `prisma/dev.db`
 - Defaults are auto-created:
   - Persona: `Default`
   - Post Template: `Default`
 - Persona and Post Template are intentionally separate concepts.
 
-## Dev Safety Checklist (important)
-This project uses Prisma. If schema/client get out of sync, API routes can throw 500 errors.
-
-### Golden rule
-After **any** change to `prisma/schema.prisma`:
-1. Run migration
-2. Regenerate Prisma client
-3. Restart dev server
-
-Commands:
-```bash
-npm run db:migrate -- --name your_change_name
-npm run db:generate
-# then restart dev server
-```
-
-### Built-in guardrails
-- `predev` runs `prisma generate`
-- `build` runs `prisma generate && next build`
-- `postinstall` runs `prisma generate`
-
-These reduce risk, but after schema changes you should still restart the running dev server.
-
 ## Vercel notes
-- Set `DATABASE_URL` in Vercel env for Production/Preview/Development.
-- If Prisma errors appear in cloud builds, redeploy after env updates.
+Set env vars in Vercel (Production + Preview + Development):
+- `CONVEX_URL`
+- `INTAKE_API_KEY`
 
-## API intake endpoint (for quick adds)
-You can add queue items via:
-
+## API intake endpoint
 `POST /api/intake`
 
 ### Auth
-Set a secret in env:
-
-```bash
-INTAKE_API_KEY=your-long-random-key
-```
-
-Then call with either header:
+Use either header:
 - `Authorization: Bearer <INTAKE_API_KEY>`
-- or `x-api-key: <INTAKE_API_KEY>`
+- `x-api-key: <INTAKE_API_KEY>`
 
 ### Request body
 ```json
@@ -80,8 +58,6 @@ Then call with either header:
 }
 ```
 
-`personalityId` / `postTemplateId` are also supported. If omitted, defaults are used.
-
 ### Example
 ```bash
 curl -X POST http://localhost:3000/api/intake \
@@ -92,6 +68,3 @@ curl -X POST http://localhost:3000/api/intake \
     "comment":"Turn this into a practical LinkedIn breakdown"
   }'
 ```
-
-## Remote private access
-Since Tailscale is available, access over tailnet instead of exposing public endpoints directly.

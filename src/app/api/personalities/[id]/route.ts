@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultPersonality } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -23,14 +22,7 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.isDefault) {
-    await prisma.personality.updateMany({ data: { isDefault: false } });
-  }
-
-  const personality = await prisma.personality.update({
-    where: { id },
-    data: parsed.data,
-  });
+  const personality = await convexMutation("personalities:update", { id, ...parsed.data });
 
   return NextResponse.json({ personality });
 }
@@ -41,16 +33,10 @@ export async function DELETE(
 ) {
   const { id } = await params;
 
-  const target = await prisma.personality.findUnique({ where: { id } });
-  if (!target) return NextResponse.json({ ok: true });
-
-  if (target.isDefault) {
-    return NextResponse.json({ error: "Default persona cannot be deleted" }, { status: 400 });
+  try {
+    await convexMutation("personalities:remove", { id });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Delete failed" }, { status: 400 });
   }
-
-  const fallback = await ensureDefaultPersonality();
-  await prisma.item.updateMany({ where: { personalityId: id }, data: { personalityId: fallback.id } });
-  await prisma.personality.delete({ where: { id } });
-
-  return NextResponse.json({ ok: true });
 }

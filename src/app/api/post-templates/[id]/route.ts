@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultTemplate } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -21,11 +20,7 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.isDefault) {
-    await prisma.postTemplate.updateMany({ data: { isDefault: false } });
-  }
-
-  const postTemplate = await prisma.postTemplate.update({ where: { id }, data: parsed.data });
+  const postTemplate = await convexMutation("postTemplates:update", { id, ...parsed.data });
   return NextResponse.json({ postTemplate });
 }
 
@@ -34,16 +29,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const target = await prisma.postTemplate.findUnique({ where: { id } });
-  if (!target) return NextResponse.json({ ok: true });
 
-  if (target.isDefault) {
-    return NextResponse.json({ error: "Default template cannot be deleted" }, { status: 400 });
+  try {
+    await convexMutation("postTemplates:remove", { id });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Delete failed" }, { status: 400 });
   }
-
-  const fallback = await ensureDefaultTemplate();
-  await prisma.item.updateMany({ where: { postTemplateId: id }, data: { postTemplateId: fallback.id } });
-  await prisma.postTemplate.delete({ where: { id } });
-
-  return NextResponse.json({ ok: true });
 }

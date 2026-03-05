@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { convexQuery, convexMutation } from "@/lib/convex";
 import { generateDraftFromItem } from "@/lib/generateDraft";
-import { ensureDefaultPersonality, ensureDefaultTemplate } from "@/lib/defaults";
 
 export async function POST(
   _req: Request,
@@ -9,22 +8,15 @@ export async function POST(
 ) {
   const { id } = await params;
 
-  const item = await prisma.item.findUnique({
-    where: { id },
-    include: { personality: true, postTemplate: true },
-  });
+  await convexMutation("defaults:ensureDefaults", {});
+  const item = await convexQuery("items:getById", { id });
 
   if (!item) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
 
-  const [defaultPersonality, defaultTemplate] = await Promise.all([
-    ensureDefaultPersonality(),
-    ensureDefaultTemplate(),
-  ]);
-
-  const personality = item.personality ?? defaultPersonality;
-  const postTemplate = item.postTemplate ?? defaultTemplate;
+  const personality = item.personality ?? { name: "Default", tonePreset: "AUTHENTIC_AUTHORITY", toneRules: "", styleNotes: "" };
+  const postTemplate = item.postTemplate ?? { name: "Default", prompt: "Write one polished LinkedIn post." };
 
   const draftText = generateDraftFromItem({
     url: item.url,
@@ -41,16 +33,9 @@ export async function POST(
     },
   });
 
-  const draft = await prisma.draft.create({
-    data: {
-      itemId: item.id,
-      text: draftText,
-    },
-  });
-
-  await prisma.item.update({
-    where: { id: item.id },
-    data: { status: "REVIEW" },
+  const draft = await convexMutation("items:addDraftAndSetReview", {
+    itemId: id,
+    text: draftText,
   });
 
   return NextResponse.json({ draft });

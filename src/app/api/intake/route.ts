@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultPersonality, ensureDefaultTemplate } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const intakeSchema = z.object({
   url: z.string().url(),
@@ -44,34 +43,25 @@ export async function POST(req: Request) {
   }
 
   const payload = parsed.data;
+  const defaults = await convexMutation("defaults:ensureDefaults", {});
 
-  const [defaultPersonality, defaultTemplate] = await Promise.all([
-    ensureDefaultPersonality(),
-    ensureDefaultTemplate(),
+  const [personalities, templates] = await Promise.all([
+    convexQuery("personalities:list", {}),
+    convexQuery("postTemplates:list", {}),
   ]);
 
-  const [personalityByName, templateByName] = await Promise.all([
-    payload.personalityName
-      ? prisma.personality.findFirst({ where: { name: payload.personalityName } })
-      : Promise.resolve(null),
-    payload.postTemplateName
-      ? prisma.postTemplate.findFirst({ where: { name: payload.postTemplateName } })
-      : Promise.resolve(null),
-  ]);
+  const personalityByName = payload.personalityName
+    ? personalities.find((p: { name: string }) => p.name === payload.personalityName)
+    : null;
+  const templateByName = payload.postTemplateName
+    ? templates.find((t: { name: string }) => t.name === payload.postTemplateName)
+    : null;
 
-  const item = await prisma.item.create({
-    data: {
-      url: payload.url,
-      comment: payload.comment,
-      personalityId:
-        payload.personalityId ?? personalityByName?.id ?? defaultPersonality.id,
-      postTemplateId:
-        payload.postTemplateId ?? templateByName?.id ?? defaultTemplate.id,
-    },
-    include: {
-      personality: true,
-      postTemplate: true,
-    },
+  const item = await convexMutation("items:create", {
+    url: payload.url,
+    comment: payload.comment,
+    personalityId: payload.personalityId ?? personalityByName?._id ?? defaults.defaultPersonality._id,
+    postTemplateId: payload.postTemplateId ?? templateByName?._id ?? defaults.defaultTemplate._id,
   });
 
   return NextResponse.json({ item }, { status: 201 });

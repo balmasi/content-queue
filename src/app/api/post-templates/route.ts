@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { ensureDefaultTemplate } from "@/lib/defaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const templateSchema = z.object({
   name: z.string().min(1),
@@ -10,8 +9,8 @@ const templateSchema = z.object({
 });
 
 export async function GET() {
-  await ensureDefaultTemplate();
-  const postTemplates = await prisma.postTemplate.findMany({ orderBy: { createdAt: "asc" } });
+  await convexMutation("defaults:ensureDefaults", {});
+  const postTemplates = await convexQuery("postTemplates:list", {});
   return NextResponse.json({ postTemplates });
 }
 
@@ -23,10 +22,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.isDefault) {
-    await prisma.postTemplate.updateMany({ data: { isDefault: false } });
-  }
-
-  const postTemplate = await prisma.postTemplate.create({ data: parsed.data });
+  const postTemplate = await convexMutation("postTemplates:create", parsed.data);
   return NextResponse.json({ postTemplate }, { status: 201 });
 }
