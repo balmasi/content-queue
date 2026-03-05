@@ -1,4 +1,4 @@
-# Content Queue (Convex)
+# Content Queue (Convex-native)
 
 Simple private kanban tool for:
 - dropping a content URL + your angle
@@ -7,11 +7,11 @@ Simple private kanban tool for:
 
 ## Stack
 - Next.js (App Router)
-- Convex (database + backend functions)
+- Convex (database + backend functions + HTTP action)
 
 ## Run
 ```bash
-cd ~/projects/linkedin-queue
+cd ~/projects/content-queue
 npm install
 npx convex dev
 # in another terminal
@@ -21,13 +21,17 @@ npm run dev
 Open: `http://localhost:3000`
 
 ## Environment variables
+### Next.js app
 Required:
 ```bash
-CONVEX_URL=...
-INTAKE_API_KEY=...
+NEXT_PUBLIC_CONVEX_URL=...
 ```
 
-`CONVEX_URL` comes from your Convex deployment (`npx convex dev` / dashboard).
+### Convex deployment (for intake auth)
+Required in Convex env:
+```bash
+INTAKE_API_KEY=...
+```
 
 ## Notes
 - Defaults are auto-created:
@@ -36,12 +40,14 @@ INTAKE_API_KEY=...
 - Persona and Post Template are intentionally separate concepts.
 
 ## Vercel notes
-Set env vars in Vercel (Production + Preview + Development):
-- `CONVEX_URL`
-- `INTAKE_API_KEY`
+Set this in Vercel env:
+- `NEXT_PUBLIC_CONVEX_URL`
 
-## API intake endpoint
-`POST /api/intake`
+## Convex HTTP intake endpoint
+`POST https://<your-convex-site>.convex.site/intake`
+
+Example from this project:
+`POST https://little-starfish-189.convex.site/intake`
 
 ### Auth
 Use either header:
@@ -60,7 +66,7 @@ Use either header:
 
 ### Example
 ```bash
-curl -X POST http://localhost:3000/api/intake \
+curl -X POST https://little-starfish-189.convex.site/intake \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $INTAKE_API_KEY" \
   -d '{
