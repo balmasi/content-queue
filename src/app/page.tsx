@@ -1,26 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCorners,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
+import { toast, Toaster } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { GripVertical, Settings, Sparkles, Plus, ArrowRight } from "lucide-react";
 
 type Status = "INBOX" | "DRAFTING" | "REVIEW" | "POSTED";
-
-type Item = {
-  id: string;
-  url: string;
-  comment: string;
-  status: Status;
-  drafts: { id: string; text: string }[];
-};
-
-type Personality = {
-  id: string;
-  name: string;
-  tonePreset: string;
-  toneRules: string;
-  styleNotes: string;
-  structureTemplate: string;
-  isDefault: boolean;
-};
+type Item = { id: string; url: string; comment: string; status: Status; drafts: { id: string; text: string }[] };
+type Personality = { id: string; name: string; isDefault: boolean };
+type PostTemplate = { id: string; name: string; isDefault: boolean };
 
 const COLUMNS: { key: Status; label: string }[] = [
   { key: "INBOX", label: "Inbox" },
@@ -29,26 +35,85 @@ const COLUMNS: { key: Status; label: string }[] = [
   { key: "POSTED", label: "Posted" },
 ];
 
-const TONE_OPTIONS = [
-  { value: "AUTHENTIC_AUTHORITY", label: "Authentic Authority" },
-  { value: "TEACHER_OPERATOR", label: "Teacher-Operator" },
-  { value: "FOUNDER_STRAIGHT_TALK", label: "Founder Straight Talk" },
-];
+function DroppableColumn({ status, children }: { status: Status; children: React.ReactNode }) {
+  const { isOver, setNodeRef } = useDroppable({ id: `col-${status}` });
+
+  return (
+    <CardContent
+      ref={setNodeRef}
+      className={`space-y-3 min-h-32 rounded-md transition ${isOver ? "bg-muted/60" : ""}`}
+    >
+      {children}
+    </CardContent>
+  );
+}
+
+function DraggableItemCard({ item, isMobile, onGenerate, onMove }: {
+  item: Item;
+  isMobile: boolean;
+  onGenerate: (id: string) => void;
+  onMove: (id: string, status: Status) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: item.id,
+    disabled: isMobile,
+  });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.55 : 1,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} className="rounded-md border bg-background p-3 text-sm shadow-xs">
+      <div className="flex items-start justify-between gap-2">
+        <a href={item.url} target="_blank" rel="noreferrer" className="line-clamp-1 text-blue-600 hover:underline">{item.url}</a>
+        {!isMobile ? (
+          <div
+            {...listeners}
+            {...attributes}
+            className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground cursor-grab active:cursor-grabbing"
+            title="Drag to move"
+          >
+            <GripVertical className="size-3" />
+          </div>
+        ) : null}
+      </div>
+
+      <p className="mt-1 line-clamp-3 text-muted-foreground">{item.comment}</p>
+      {item.drafts[0] ? <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{item.drafts[0].text}</pre> : null}
+
+      <div className="mt-2 flex flex-wrap gap-2">
+        {item.status !== "REVIEW" && item.status !== "POSTED" ? (
+          <Button size="sm" onClick={() => onGenerate(item.id)}><Sparkles className="size-3.5" />Generate</Button>
+        ) : null}
+
+        {isMobile
+          ? COLUMNS.filter((c) => c.key !== item.status).map((target) => (
+              <Button key={target.key} size="sm" variant="outline" onClick={() => onMove(item.id, target.key)}>
+                <ArrowRight className="size-3.5" />{target.label}
+              </Button>
+            ))
+          : null}
+      </div>
+    </div>
+  );
+}
 
 export default function Home() {
   const [items, setItems] = useState<Item[]>([]);
   const [personalities, setPersonalities] = useState<Personality[]>([]);
+  const [postTemplates, setPostTemplates] = useState<PostTemplate[]>([]);
+
   const [url, setUrl] = useState("");
   const [comment, setComment] = useState("");
   const [personalityId, setPersonalityId] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [postTemplateId, setPostTemplateId] = useState("");
+  const [loadingAdd, setLoadingAdd] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
-  const [activePersonalityId, setActivePersonalityId] = useState("");
-  const [pName, setPName] = useState("");
-  const [pTonePreset, setPTonePreset] = useState("AUTHENTIC_AUTHORITY");
-  const [pToneRules, setPToneRules] = useState("");
-  const [pStyleNotes, setPStyleNotes] = useState("");
-  const [pStructureTemplate, setPStructureTemplate] = useState("");
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
   const byStatus = useMemo(() => {
     return COLUMNS.reduce((acc, col) => {
@@ -57,32 +122,67 @@ export default function Home() {
     }, {} as Record<Status, Item[]>);
   }, [items]);
 
+  const activeDragItem = useMemo(
+    () => (activeDragId ? items.find((i) => i.id === activeDragId) ?? null : null),
+    [activeDragId, items],
+  );
+
+  async function readJsonSafe(res: Response) {
+    const text = await res.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      return {};
+    }
+  }
+
+  function formatApiError(data: unknown, fallback: string) {
+    if (!data || typeof data !== "object") return fallback;
+    const payload = data as Record<string, unknown>;
+
+    if (typeof payload.error === "string") return payload.error;
+
+    const fieldErrors = payload.fieldErrors as Record<string, string[]> | undefined;
+    if (fieldErrors) {
+      const firstField = Object.values(fieldErrors).find((arr) => Array.isArray(arr) && arr.length)?.[0];
+      if (firstField) return firstField;
+    }
+
+    const formErrors = payload.formErrors as string[] | undefined;
+    if (Array.isArray(formErrors) && formErrors.length) return formErrors[0];
+
+    return fallback;
+  }
+
   async function load() {
-    const [itemsRes, personalitiesRes] = await Promise.all([
+    const [itemsRes, personalitiesRes, templatesRes] = await Promise.all([
       fetch("/api/items", { cache: "no-store" }),
       fetch("/api/personalities", { cache: "no-store" }),
+      fetch("/api/post-templates", { cache: "no-store" }),
     ]);
 
-    const itemsData = await itemsRes.json();
-    const personalitiesData = await personalitiesRes.json();
+    const [itemsData, pData, tData] = await Promise.all([
+      readJsonSafe(itemsRes),
+      readJsonSafe(personalitiesRes),
+      readJsonSafe(templatesRes),
+    ]);
 
-    const fetchedPersonalities: Personality[] = personalitiesData.personalities ?? [];
+    const pList: Personality[] = pData.personalities ?? [];
+    const tList: PostTemplate[] = tData.postTemplates ?? [];
+
     setItems(itemsData.items ?? []);
-    setPersonalities(fetchedPersonalities);
+    setPersonalities(pList);
+    setPostTemplates(tList);
 
-    const preferred =
-      fetchedPersonalities.find((p) => p.id === personalityId) ??
-      fetchedPersonalities.find((p) => p.isDefault) ??
-      fetchedPersonalities[0];
+    const defaultP = pList.find((x) => x.isDefault) ?? pList[0];
+    const defaultT = tList.find((x) => x.isDefault) ?? tList[0];
 
-    if (preferred) {
-      setPersonalityId(preferred.id);
-      setActivePersonalityId(preferred.id);
-      setPName(preferred.name);
-      setPTonePreset(preferred.tonePreset || "AUTHENTIC_AUTHORITY");
-      setPToneRules(preferred.toneRules || "");
-      setPStyleNotes(preferred.styleNotes || "");
-      setPStructureTemplate(preferred.structureTemplate || "");
+    if (!personalityId && defaultP) setPersonalityId(defaultP.id);
+    if (!postTemplateId && defaultT) setPostTemplateId(defaultT.id);
+
+    if (!itemsRes.ok || !personalitiesRes.ok || !templatesRes.ok) {
+      toast.error("Some data failed to load.");
     }
   }
 
@@ -91,243 +191,182 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 768px)");
+    const sync = () => setIsMobile(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
   async function createItem(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
+    setLoadingAdd(true);
+
     try {
-      await fetch("/api/items", {
+      const res = await fetch("/api/items", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, comment, personalityId: personalityId || undefined }),
+        body: JSON.stringify({ url, comment, personalityId, postTemplateId }),
       });
+
+      const data = await readJsonSafe(res);
+      if (!res.ok) return toast.error(formatApiError(data, "Failed to add"));
+
       setUrl("");
       setComment("");
       await load();
+      toast.success("Added to queue");
     } finally {
-      setLoading(false);
+      setLoadingAdd(false);
     }
   }
 
   async function moveItem(id: string, status: Status) {
-    await fetch(`/api/items/${id}/status`, {
+    const res = await fetch(`/api/items/${id}/status`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
+
+    const data = await readJsonSafe(res);
+    if (!res.ok) return toast.error(formatApiError(data, "Move failed"));
+
     await load();
+    toast.success(`Moved to ${status.toLowerCase()}`);
   }
 
   async function generateDraft(id: string) {
-    await fetch(`/api/items/${id}/generate`, { method: "POST" });
-    await load();
-  }
+    const res = await fetch(`/api/items/${id}/generate`, { method: "POST" });
+    const data = await readJsonSafe(res);
 
-  async function savePersonality() {
-    if (!activePersonalityId) return;
-
-    await fetch(`/api/personalities/${activePersonalityId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: pName,
-        tonePreset: pTonePreset,
-        toneRules: pToneRules,
-        styleNotes: pStyleNotes,
-        structureTemplate: pStructureTemplate,
-      }),
-    });
+    if (!res.ok) return toast.error(formatApiError(data, "Generation failed"));
 
     await load();
+    toast.success("Draft generated");
   }
 
-  async function createPersonality() {
-    const res = await fetch("/api/personalities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: `LinkedIn Persona ${personalities.length + 1}`,
-        tonePreset: "AUTHENTIC_AUTHORITY",
-        toneRules: pToneRules,
-        styleNotes: pStyleNotes,
-        structureTemplate: pStructureTemplate,
-      }),
-    });
+  function resolveDropStatus(overId: string | number | null | undefined): Status | null {
+    if (!overId) return null;
+    const over = String(overId);
 
-    const data = await res.json();
-    if (data.personality?.id) {
-      setActivePersonalityId(data.personality.id);
-      setPersonalityId(data.personality.id);
+    if (over.startsWith("col-")) {
+      return over.replace("col-", "") as Status;
     }
 
-    await load();
+    return items.find((i) => i.id === over)?.status ?? null;
   }
 
-  function switchActivePersonality(nextId: string) {
-    const p = personalities.find((x) => x.id === nextId);
-    if (!p) return;
-    setActivePersonalityId(nextId);
-    setPName(p.name);
-    setPTonePreset(p.tonePreset || "AUTHENTIC_AUTHORITY");
-    setPToneRules(p.toneRules || "");
-    setPStyleNotes(p.styleNotes || "");
-    setPStructureTemplate(p.structureTemplate || "");
+  async function handleDragEnd(event: DragEndEvent) {
+    const sourceId = String(event.active.id);
+    setActiveDragId(null);
+
+    const sourceItem = items.find((i) => i.id === sourceId);
+    const targetStatus = resolveDropStatus(event.over?.id);
+
+    if (!sourceItem || !targetStatus || sourceItem.status === targetStatus) return;
+
+    setItems((prev) => prev.map((it) => (it.id === sourceId ? { ...it, status: targetStatus } : it)));
+    await moveItem(sourceId, targetStatus);
   }
+
+  function handleDragStart(event: DragStartEvent) {
+    setActiveDragId(String(event.active.id));
+  }
+
+  const board = (
+    <div className="grid gap-4 md:grid-cols-4">
+      {COLUMNS.map((col) => (
+        <Card key={col.key}>
+          <CardHeader className="pb-2"><CardTitle className="text-base">{col.label}</CardTitle></CardHeader>
+          <DroppableColumn status={col.key}>
+            {byStatus[col.key]?.length ? byStatus[col.key].map((item) => (
+              <DraggableItemCard key={item.id} item={item} isMobile={isMobile} onGenerate={generateDraft} onMove={moveItem} />
+            )) : <p className="text-xs text-muted-foreground">No items</p>}
+          </DroppableColumn>
+        </Card>
+      ))}
+    </div>
+  );
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6 text-slate-900">
+    <main className="min-h-screen bg-muted/30 p-6">
+      <Toaster richColors position="top-right" />
       <div className="mx-auto max-w-7xl space-y-6">
-        <h1 className="text-2xl font-bold">LinkedIn Content Queue</h1>
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />Content Queue</CardTitle>
+              <CardDescription>
+                Use Persona for voice, Template for structure.
+                {!isMobile ? " Drag cards between columns to move status." : ""}
+              </CardDescription>
+            </div>
+            <Button asChild variant="outline"><Link href="/settings"><Settings className="size-4" />Settings</Link></Button>
+          </CardHeader>
+        </Card>
 
-        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">Personality Editor</h2>
-            <select
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              value={activePersonalityId}
-              onChange={(e) => switchActivePersonality(e.target.value)}
-            >
-              {personalities.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.isDefault ? "(default)" : ""}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={createPersonality}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              + New persona
-            </button>
-            <button
-              onClick={savePersonality}
-              className="rounded-lg bg-slate-900 px-3 py-2 text-sm text-white"
-            >
-              Save persona
-            </button>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            <input
-              className="rounded-lg border border-slate-300 px-3 py-2"
-              value={pName}
-              onChange={(e) => setPName(e.target.value)}
-              placeholder="Persona name"
-            />
-            <select
-              className="rounded-lg border border-slate-300 px-3 py-2"
-              value={pTonePreset}
-              onChange={(e) => setPTonePreset(e.target.value)}
-            >
-              {TONE_OPTIONS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            <textarea
-              className="min-h-28 rounded-lg border border-slate-300 px-3 py-2 md:col-span-2"
-              value={pToneRules}
-              onChange={(e) => setPToneRules(e.target.value)}
-              placeholder="Tone rules"
-            />
-            <textarea
-              className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 md:col-span-2"
-              value={pStyleNotes}
-              onChange={(e) => setPStyleNotes(e.target.value)}
-              placeholder="Style notes (ex: conversational, one sentence paragraphs)"
-            />
-            <textarea
-              className="min-h-48 rounded-lg border border-slate-300 px-3 py-2 md:col-span-2"
-              value={pStructureTemplate}
-              onChange={(e) => setPStructureTemplate(e.target.value)}
-              placeholder="LinkedIn structure template"
-            />
-          </div>
-        </section>
-
-        <form
-          onSubmit={createItem}
-          className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-12"
-        >
-          <input
-            className="md:col-span-4 rounded-lg border border-slate-300 px-3 py-2"
-            placeholder="https://link-to-content"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            required
-          />
-          <input
-            className="md:col-span-5 rounded-lg border border-slate-300 px-3 py-2"
-            placeholder="Your comment / angle"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            required
-          />
-          <select
-            className="md:col-span-2 rounded-lg border border-slate-300 px-3 py-2"
-            value={personalityId}
-            onChange={(e) => setPersonalityId(e.target.value)}
-          >
-            {personalities.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <button
-            disabled={loading}
-            className="md:col-span-1 rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-60"
-          >
-            Add
-          </button>
-        </form>
-
-        <div className="grid gap-4 md:grid-cols-4">
-          {COLUMNS.map((col) => (
-            <section key={col.key} className="rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="mb-3 font-semibold">{col.label}</h2>
-              <div className="space-y-3">
-                {byStatus[col.key]?.map((item) => (
-                  <div key={item.id} className="rounded-lg border border-slate-200 p-3 text-sm">
-                    <a href={item.url} target="_blank" className="line-clamp-1 text-blue-700" rel="noreferrer">
-                      {item.url}
-                    </a>
-                    <p className="mt-1 line-clamp-3">{item.comment}</p>
-
-                    {item.drafts[0] && (
-                      <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap rounded bg-slate-100 p-2 text-xs">
-                        {item.drafts[0].text}
-                      </pre>
-                    )}
-
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {col.key !== "REVIEW" && col.key !== "POSTED" && (
-                        <button
-                          onClick={() => generateDraft(item.id)}
-                          className="rounded bg-indigo-600 px-2 py-1 text-xs text-white"
-                        >
-                          Generate
-                        </button>
-                      )}
-                      {COLUMNS.filter((c) => c.key !== col.key).map((target) => (
-                        <button
-                          key={target.key}
-                          onClick={() => moveItem(item.id, target.key)}
-                          className="rounded border border-slate-300 px-2 py-1 text-xs"
-                        >
-                          → {target.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {!byStatus[col.key]?.length && (
-                  <p className="text-xs text-slate-400">No items</p>
-                )}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">New Queue Item</CardTitle>
+            <CardDescription>Add a source URL and angle.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={createItem} className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Source URL</Label>
+                  <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com" required />
+                </div>
+                <div className="space-y-2">
+                  <Label>Angle / Notes</Label>
+                  <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="What to emphasize" required />
+                </div>
               </div>
-            </section>
-          ))}
-        </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Persona (voice)</Label>
+                  <Select value={personalityId} onValueChange={setPersonalityId}>
+                    <SelectTrigger><SelectValue placeholder="Select persona" /></SelectTrigger>
+                    <SelectContent>
+                      {personalities.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>{p.name}{p.isDefault ? " (default)" : ""}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Post template (structure)</Label>
+                  <Select value={postTemplateId} onValueChange={setPostTemplateId}>
+                    <SelectTrigger><SelectValue placeholder="Select template" /></SelectTrigger>
+                    <SelectContent>
+                      {postTemplates.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>{t.name}{t.isDefault ? " (default)" : ""}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <Button disabled={loadingAdd}><Plus className="size-4" />{loadingAdd ? "Adding..." : "Add to Queue"}</Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        {isMobile ? board : (
+          <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+            {board}
+            <DragOverlay>
+              {activeDragItem ? (
+                <div className="rounded-md border bg-background p-3 text-sm shadow-lg">
+                  <p className="line-clamp-1 text-blue-600">{activeDragItem.url}</p>
+                  <p className="mt-1 line-clamp-2 text-muted-foreground">{activeDragItem.comment}</p>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        )}
       </div>
     </main>
   );

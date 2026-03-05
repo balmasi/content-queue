@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const statusSchema = z.object({
   status: z.enum(["INBOX", "DRAFTING", "REVIEW", "POSTED"]),
@@ -18,9 +18,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
-  const item = await prisma.item.update({
-    where: { id },
-    data: { status: parsed.data.status },
+  const item = await convexMutation("items:updateStatus", {
+    id,
+    status: parsed.data.status,
   });
 
   return NextResponse.json({ item });

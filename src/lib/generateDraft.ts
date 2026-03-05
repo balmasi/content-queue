@@ -3,15 +3,20 @@ type Personality = {
   tonePreset: string;
   toneRules: string;
   styleNotes: string;
-  structureTemplate?: string;
+};
+
+type PostTemplate = {
+  name: string;
+  prompt: string;
 };
 
 export function generateDraftFromItem(input: {
   url: string;
   comment: string;
   personality: Personality;
+  postTemplate: PostTemplate;
 }) {
-  const { url, comment, personality } = input;
+  const { url, comment, personality, postTemplate } = input;
 
-  return `Hook line 1: Most people miss this when they try to grow on LinkedIn.\nHook line 2: I tested a simpler approach and the results surprised me.\n\nFrom: ${url}\n\nCore angle: ${comment}\n\nVoice profile: ${personality.name} (${personality.tonePreset})\nTone rules: ${personality.toneRules}\nStyle notes: ${personality.styleNotes}\n\nStructure guide:\n${personality.structureTemplate ?? ""}\n\nCTA: How are you currently structuring your posts to earn the \"See more\" click?`;
+  return `Use this source URL for context: ${url}\nCore angle from user: ${comment}\n\nPersona (${personality.name} / ${personality.tonePreset}):\n${personality.toneRules}\n${personality.styleNotes}\n\nPost template (${postTemplate.name}):\n${postTemplate.prompt}\n\nNow write one polished LinkedIn post.`;
 }

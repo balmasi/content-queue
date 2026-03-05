@@ -1,43 +1,24 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import {
-  LINKEDIN_DEFAULT_STRUCTURE,
-  LINKEDIN_DEFAULT_TONE,
-} from "@/lib/linkedinDefaults";
+import { convexQuery, convexMutation } from "@/lib/convex";
 
 const createItemSchema = z.object({
   url: z.string().url(),
   comment: z.string().min(1),
   personalityId: z.string().optional(),
+  postTemplateId: z.string().optional(),
 });
 
-async function ensureDefaultPersonality() {
-  const existing = await prisma.personality.findFirst({ where: { isDefault: true } });
-  if (existing) return existing;
-
-  return prisma.personality.create({
-    data: {
-      name: "LinkedIn Default",
-      tonePreset: "AUTHENTIC_AUTHORITY",
-      toneRules: LINKEDIN_DEFAULT_TONE,
-      styleNotes: "Conversational, direct, and peer-to-peer.",
-      structureTemplate: LINKEDIN_DEFAULT_STRUCTURE,
-      isDefault: true,
-    },
-  });
-}
-
 export async function GET() {
-  const [items, personalities] = await Promise.all([
-    prisma.item.findMany({
-      include: { drafts: { orderBy: { createdAt: "desc" }, take: 1 }, personality: true },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.personality.findMany({ orderBy: { createdAt: "asc" } }),
+  await convexMutation("defaults:ensureDefaults", {});
+
+  const [items, personalities, postTemplates] = await Promise.all([
+    convexQuery("items:list", {}),
+    convexQuery("personalities:list", {}),
+    convexQuery("postTemplates:list", {}),
   ]);
 
-  return NextResponse.json({ items, personalities });
+  return NextResponse.json({ items, personalities, postTemplates });
 }
 
 export async function POST(req: Request) {
@@ -48,14 +29,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const defaultPersonality = await ensureDefaultPersonality();
+  const defaults = await convexMutation("defaults:ensureDefaults", {});
 
-  const item = await prisma.item.create({
-    data: {
-      url: parsed.data.url,
-      comment: parsed.data.comment,
-      personalityId: parsed.data.personalityId ?? defaultPersonality.id,
-    },
+  const item = await convexMutation("items:create", {
+    url: parsed.data.url,
+    comment: parsed.data.comment,
+    personalityId: parsed.data.personalityId ?? defaults.defaultPersonality._id,
+    postTemplateId: parsed.data.postTemplateId ?? defaults.defaultTemplate._id,
   });
 
   return NextResponse.json({ item }, { status: 201 });

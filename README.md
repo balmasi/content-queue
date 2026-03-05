@@ -1,4 +1,4 @@
-# LinkedIn Queue (Local-First)
+# Content Queue (Convex)
 
 Simple private kanban tool for:
 - dropping a content URL + your angle
@@ -7,23 +7,64 @@ Simple private kanban tool for:
 
 ## Stack
 - Next.js (App Router)
-- SQLite
-- Prisma ORM
+- Convex (database + backend functions)
 
 ## Run
 ```bash
 cd ~/projects/linkedin-queue
 npm install
-npx prisma migrate dev --name init
+npx convex dev
+# in another terminal
 npm run dev
 ```
 
 Open: `http://localhost:3000`
 
-## Notes
-- DB file: `prisma/dev.db`
-- Default personality is auto-created on first item creation.
-- Current generation is a local template function (`src/lib/generateDraft.ts`) so we can quickly swap in your Codex/OpenAI token flow next.
+## Environment variables
+Required:
+```bash
+CONVEX_URL=...
+INTAKE_API_KEY=...
+```
 
-## Remote private access
-Since you already have Tailscale, access it over your tailnet by exposing the local port (or via `tailscale serve`).
+`CONVEX_URL` comes from your Convex deployment (`npx convex dev` / dashboard).
+
+## Notes
+- Defaults are auto-created:
+  - Persona: `Default`
+  - Post Template: `Default`
+- Persona and Post Template are intentionally separate concepts.
+
+## Vercel notes
+Set env vars in Vercel (Production + Preview + Development):
+- `CONVEX_URL`
+- `INTAKE_API_KEY`
+
+## API intake endpoint
+`POST /api/intake`
+
+### Auth
+Use either header:
+- `Authorization: Bearer <INTAKE_API_KEY>`
+- `x-api-key: <INTAKE_API_KEY>`
+
+### Request body
+```json
+{
+  "url": "https://example.com/article",
+  "comment": "Use this for a founder lesson post",
+  "personalityName": "Default",
+  "postTemplateName": "Default"
+}
+```
+
+### Example
+```bash
+curl -X POST http://localhost:3000/api/intake \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $INTAKE_API_KEY" \
+  -d '{
+    "url":"https://example.com",
+    "comment":"Turn this into a practical LinkedIn breakdown"
+  }'
+```

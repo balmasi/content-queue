@@ -30,17 +30,29 @@ model Personality {
 }
 
 model Item {
-  id            String      @id @default(cuid())
-  url           String
-  comment       String
-  sourceText    String?
-  status        ItemStatus  @default(INBOX)
-  personalityId String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  id             String      @id @default(cuid())
+  url            String
+  comment        String
+  sourceText     String?
+  status         ItemStatus  @default(INBOX)
+  personalityId  String?
+  postTemplateId String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
-  personality Personality? @relation(fields: [personalityId], references: [id])
-  drafts      Draft[]
+  personality  Personality? @relation(fields: [personalityId], references: [id])
+  postTemplate PostTemplate? @relation(fields: [postTemplateId], references: [id])
+  drafts       Draft[]
+}
+
+model PostTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  prompt      String
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  items       Item[]
 }
 
 model Draft {
