@@ -296,7 +296,7 @@ export default function Home() {
         <Card>
           <CardHeader className="flex flex-row items-start justify-between">
             <div>
-              <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />LinkedIn Content Queue</CardTitle>
+              <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />Content Queue</CardTitle>
               <CardDescription>
                 Use Persona for voice, Template for structure.
                 {!isMobile ? " Drag cards between columns to move status." : ""}

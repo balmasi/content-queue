@@ -1,4 +1,4 @@
-# LinkedIn Queue (Convex)
+# Content Queue (Convex)
 
 Simple private kanban tool for:
 - dropping a content URL + your angle
